@@ -1,0 +1,8 @@
+# Seules les images utilisées par le site sont publiées
+# (les captures de référence 02, 04, 06, 08, 09, 11-14 et le PNG original de 17 Mo restent en local)
+images/*
+!images/01-devanture-231-east.jpg
+!images/03-menu-the-essential.png
+!images/05-menu-the-greedy-pack.png
+!images/07-menu-the-231-east.png
+!images/10-menu-the-mega-deal.png

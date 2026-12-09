@@ -1,0 +1,1207 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  231 EAST ST. — MAQUETTE site vitrine + commande à emporter
+  ============================================================
+  COMMENT TESTER (aucune installation, ouvrir ce fichier dans un navigateur) :
+   1. Côté client : onglet "Menu" → "+ Ajouter" (essayez une Formule pour voir les choix guidés)
+      → bouton panier en haut à droite → choisir "À emporter" ou "Livraison" → "Commander"
+      → coordonnées, créneau, paiement → "Payer" (FAUX paiement de démo) ou "Valider".
+      Un écran de confirmation affiche le numéro de commande (#001, #002…).
+   2. Côté cuisine : en bas de page, lien "Espace équipe 🔒" → code PIN 2310.
+      L'écran cuisine démarre vide : il affiche les commandes passées depuis le site.
+   3. Côté livreur : même lien "Espace équipe 🔒" → code PIN 7231.
+      Le livreur voit les livraisons prêtes, les prend en charge puis les marque "Livrée".
+      Astuce : gardez l'écran cuisine ouvert dans un 2e onglet, passez une commande dans le 1er :
+      elle apparaît en moins de 5 secondes.
+   Les commandes sont stockées dans le navigateur (localStorage) : pas de serveur.
+   Le paiement par carte est SIMULÉ (aucun paiement réel) : il sera remplacé par Stripe.
+
+  CE QUI SE MODIFIE FACILEMENT (tout est en haut du <script> ou du <style>) :
+   - Couleurs ............ variables CSS dans :root (début du <style>)
+   - Menu et prix ........ tableau MENU
+   - Choix des formules .. objet CHOIX et tableau EXTRAS
+   - Horaires ............ objet HORAIRES (créneaux de retrait calculés automatiquement)
+   - Codes PIN ........... constantes PIN_EQUIPE (cuisine) et PIN_LIVREUR
+   - Livraison ........... constantes FRAIS_LIVRAISON, MINIMUM_LIVRAISON, ZONE_LIVRAISON
+   - Liens ............... constante INSTAGRAM_URL
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>231 East St. — Gourmet Burger, Annecy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ===== COULEURS (provisoires, inspirées de la devanture : à remplacer par les vraies) ===== */
+:root{
+  --anthracite:#2E3236;
+  --anthracite-clair:#4A5056;
+  --menthe:#8FE0C9;
+  --bois:#B5763A;
+  --creme:#F5EFE6;
+  --blanc:#FFFDF9;
+  --texte:#2E3236;
+  --gris:#8A8F94;
+  --rouge:#D9534F;
+  /* Couleurs des statuts (écran cuisine) */
+  --st-nouvelle:#3B82F6;
+  --st-preparation:#F59E0B;
+  --st-prete:#22C55E;
+  --st-livraison:#A855F7;
+  --st-terminee:#9CA3AF;
+  /* Polices */
+  --font-titre:'Archivo Black', 'Arial Black', Impact, sans-serif;
+  --font-texte:'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --rayon:14px;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{font-family:var(--font-texte);background:var(--creme);color:var(--texte);line-height:1.5;-webkit-font-smoothing:antialiased}
+img{max-width:100%;display:block}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+a{color:inherit}
+h1,h2,h3,.titre{font-family:var(--font-titre);font-weight:400;letter-spacing:.5px;line-height:1.1}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+.hidden{display:none!important}
+
+/* ===== Boutons ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 22px;border-radius:999px;font-weight:700;font-size:1rem;text-decoration:none;transition:transform .1s, filter .15s}
+.btn:active{transform:scale(.97)}
+.btn-menthe{background:var(--menthe);color:var(--anthracite)}
+.btn-menthe:hover{filter:brightness(1.05)}
+.btn-ghost{border:2px solid var(--blanc);color:var(--blanc)}
+.btn-dark{background:var(--anthracite);color:var(--blanc)}
+.btn-block{width:100%}
+
+/* ===== Header ===== */
+header.top{position:fixed;inset:0 0 auto 0;z-index:50;background:var(--anthracite);color:var(--blanc);border-bottom:3px solid var(--menthe)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px;gap:12px}
+.logo{display:flex;align-items:center;gap:8px;font-family:var(--font-titre);font-size:1.25rem;color:var(--menthe);text-decoration:none;white-space:nowrap}
+.montagne{display:inline-block;width:28px;height:18px;position:relative}
+.montagne::before,.montagne::after{content:"";position:absolute;bottom:0;background:var(--menthe);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.montagne::before{left:0;width:18px;height:18px}
+.montagne::after{right:0;width:16px;height:12px;opacity:.7}
+nav.liens{display:none;gap:22px;font-weight:600}
+nav.liens a{text-decoration:none;opacity:.9}
+nav.liens a:hover{color:var(--menthe)}
+.btn-panier{position:relative;display:flex;align-items:center;gap:6px;background:var(--menthe);color:var(--anthracite);padding:9px 14px;border-radius:999px;font-weight:700}
+.compteur{background:var(--anthracite);color:var(--menthe);min-width:22px;height:22px;border-radius:11px;font-size:.8rem;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.btn-panier.bump{animation:bump .35s}
+@keyframes bump{50%{transform:scale(1.15)}}
+@media(min-width:760px){nav.liens{display:flex}}
+
+/* ===== Hero ===== */
+.hero{position:relative;min-height:92vh;display:flex;align-items:flex-end;color:var(--blanc);
+  background:var(--anthracite) url("images/01-devanture-231-east.jpg") center/cover no-repeat;padding:100px 0 48px}
+.hero::before{content:"";position:absolute;inset:0;background:linear-gradient(to top, rgba(30,33,36,.95) 0%, rgba(30,33,36,.55) 55%, rgba(30,33,36,.25) 100%)}
+.hero .wrap{position:relative;width:100%}
+.statut-pill{display:inline-flex;align-items:center;gap:8px;background:rgba(0,0,0,.45);padding:6px 12px;border-radius:999px;font-size:.85rem;font-weight:600;margin-bottom:16px}
+.statut-pill .dot{width:9px;height:9px;border-radius:50%;background:var(--gris)}
+.statut-pill.ouvert .dot{background:var(--menthe);box-shadow:0 0 0 4px rgba(143,224,201,.25)}
+.hero h1{font-size:clamp(2.2rem,8vw,4.4rem);margin-bottom:12px}
+.hero h1 span{color:var(--menthe)}
+.hero p.sous{font-size:1.05rem;max-width:560px;opacity:.92;margin-bottom:24px}
+.hero .actions{display:flex;flex-wrap:wrap;gap:12px}
+.engagements{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:28px;max-width:640px}
+.engagements div{background:rgba(255,253,249,.1);border:1px solid rgba(255,253,249,.2);border-radius:10px;padding:10px 12px;font-size:.85rem}
+.engagements b{display:block;color:var(--menthe)}
+@media(min-width:760px){.engagements{grid-template-columns:repeat(4,1fr)}}
+
+/* ===== Sections ===== */
+section.bloc{padding:56px 0}
+.bloc h2{font-size:clamp(1.8rem,5vw,2.6rem);margin-bottom:6px}
+.bloc .intro{color:var(--anthracite-clair);margin-bottom:22px}
+
+/* ===== Onglets menu ===== */
+.onglets{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;margin:0 -16px 12px;padding-left:16px;scrollbar-width:none;position:sticky;top:60px;z-index:20;background:var(--creme)}
+.onglets::-webkit-scrollbar{display:none}
+.onglet{flex:0 0 auto;padding:10px 16px;border-radius:999px;background:var(--blanc);border:2px solid var(--anthracite);font-weight:700;font-size:.92rem;white-space:nowrap}
+.onglet.actif{background:var(--anthracite);color:var(--menthe)}
+
+.grille{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:640px){.grille{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:960px){.grille{grid-template-columns:repeat(3,1fr)}}
+.sous-titre{grid-column:1/-1;font-family:var(--font-titre);font-size:1.1rem;margin-top:10px;color:var(--bois)}
+.mention-alcool{grid-column:1/-1;font-size:.8rem;color:var(--anthracite-clair);font-style:italic;margin-top:4px}
+
+/* Carte article */
+.article{background:var(--blanc);border-radius:var(--rayon);overflow:hidden;display:flex;box-shadow:0 2px 0 rgba(46,50,54,.08);border:1px solid rgba(46,50,54,.08)}
+.article .visuel{flex:0 0 96px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:repeating-linear-gradient(45deg,#EDE5D8,#EDE5D8 8px,#F2EBE0 8px,#F2EBE0 16px);border-right:2px dashed #D8CCB8;font-size:2.2rem}
+.article .visuel small{font-size:.55rem;font-weight:700;letter-spacing:1px;color:var(--bois);margin-top:4px}
+.article .corps{flex:1;padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.article h3{font-family:var(--font-texte);font-weight:700;font-size:1.02rem;letter-spacing:0}
+.article .desc{font-size:.86rem;color:var(--anthracite-clair)}
+.article .bas{margin-top:auto;padding-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.prix{font-weight:800;font-size:1.05rem}
+.btn-ajout{background:var(--anthracite);color:var(--menthe);padding:9px 14px;border-radius:999px;font-weight:700;font-size:.9rem;white-space:nowrap}
+.btn-ajout:active{transform:scale(.95)}
+.badges{display:flex;flex-wrap:wrap;gap:5px}
+.badge{font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--creme);color:var(--anthracite)}
+.badge.populaire{background:#FFE3C2;color:#8A4B0F}
+.badge.note{background:#FFF2B3;color:#6B5600}
+.badge.moment{background:var(--bois);color:var(--blanc)}
+.badge.vegan{background:#D4F5DF;color:#1E6B39}
+.article.indispo{opacity:.55;filter:grayscale(1)}
+.indispo-txt{font-size:.82rem;font-weight:700;color:var(--anthracite-clair)}
+
+/* Carte formule (avec photo) */
+.article.formule{flex-direction:column}
+/* Les visuels sont des captures : on recadre pour masquer la légende et le bouton × incrustés */
+.article.formule .photo{aspect-ratio:2/1;background:#111;overflow:hidden;position:relative}
+.article.formule .photo img{position:absolute;width:112%;max-width:none;left:-4%;top:-17%}
+.article.formule .accroche{font-style:italic;color:var(--bois);font-size:.9rem}
+
+/* ===== Infos ===== */
+.infos{background:var(--anthracite);color:var(--blanc)}
+.infos .intro{color:rgba(255,253,249,.7)}
+.infos-grille{display:grid;gap:18px}
+@media(min-width:860px){.infos-grille{grid-template-columns:1fr 1fr}}
+.carte-info{background:var(--anthracite-clair);border-radius:var(--rayon);padding:20px}
+.carte-info h3{color:var(--menthe);font-size:1.15rem;margin-bottom:10px}
+.carte-info p{margin-bottom:8px}
+.carte-info a{color:var(--menthe);font-weight:600}
+table.horaires{width:100%;border-collapse:collapse;font-size:.95rem}
+table.horaires td{padding:7px 0;border-bottom:1px solid rgba(255,253,249,.12)}
+table.horaires td:last-child{text-align:right}
+table.horaires tr.aujourdhui td{color:var(--menthe);font-weight:700}
+.map-placeholder{background:#9AA0A6;color:var(--anthracite);border-radius:var(--rayon);min-height:240px;display:flex;align-items:center;justify-content:center;font-weight:700;text-align:center;padding:20px}
+
+/* ===== Footer ===== */
+footer{background:#1F2225;color:rgba(255,253,249,.7);padding:28px 0;font-size:.88rem}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+.lien-equipe{font-size:.8rem;opacity:.55;text-decoration:underline}
+.lien-equipe:hover{opacity:1}
+
+/* ===== Fond sombre + tiroir + modales ===== */
+.voile{position:fixed;inset:0;background:rgba(20,22,24,.6);z-index:80;opacity:0;pointer-events:none;transition:opacity .2s}
+.voile.ouvert{opacity:1;pointer-events:auto}
+.tiroir{position:fixed;top:0;right:0;bottom:0;width:100%;max-width:440px;background:var(--blanc);z-index:90;transform:translateX(100%);transition:transform .25s ease;display:flex;flex-direction:column}
+.tiroir.ouvert{transform:none}
+.tiroir-tete{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;background:var(--anthracite);color:var(--blanc)}
+.tiroir-tete h2{font-size:1.3rem;color:var(--menthe)}
+.fermer{font-size:1.6rem;line-height:1;width:40px;height:40px;border-radius:50%}
+.fermer:hover{background:rgba(255,255,255,.1)}
+.tiroir-corps{flex:1;overflow-y:auto;padding:16px 18px}
+.tiroir-pied{border-top:1px solid #E7E0D4;padding:14px 18px;background:var(--creme)}
+.total-ligne{display:flex;justify-content:space-between;font-weight:800;font-size:1.2rem;margin-bottom:12px}
+.vide{text-align:center;color:var(--gris);padding:40px 10px}
+.vide .gros{font-size:3rem}
+.ligne{padding:12px 0;border-bottom:1px solid #EEE7DB}
+.ligne-haut{display:flex;justify-content:space-between;gap:10px;font-weight:700}
+.ligne ul{list-style:none;font-size:.82rem;color:var(--anthracite-clair);margin:4px 0 8px}
+.ligne ul li::before{content:"› ";color:var(--bois)}
+.ligne-actions{display:flex;align-items:center;gap:8px}
+.qte-btn{width:34px;height:34px;border-radius:50%;background:var(--creme);font-size:1.2rem;font-weight:700}
+.qte{min-width:24px;text-align:center;font-weight:700}
+.suppr{margin-left:auto;font-size:.8rem;color:var(--rouge);text-decoration:underline}
+
+/* Formulaire */
+.champ{margin-bottom:14px}
+.champ label{display:block;font-weight:700;font-size:.9rem;margin-bottom:5px}
+.champ input,.champ select,.champ textarea{width:100%;padding:12px 14px;border:2px solid #DDD3C3;border-radius:10px;font:inherit;font-size:16px;background:#fff}
+.champ input:focus,.champ select:focus,.champ textarea:focus{outline:none;border-color:var(--anthracite)}
+.alerte{background:#FFF4D6;border-left:4px solid var(--bois);padding:10px 12px;border-radius:8px;font-size:.9rem;margin-bottom:14px;font-weight:600}
+.retour{font-weight:600;text-decoration:underline;margin-bottom:12px;display:inline-block}
+.badge-emporter{display:inline-block;background:var(--anthracite);color:var(--menthe);font-weight:800;font-size:.75rem;padding:4px 10px;border-radius:999px;letter-spacing:.5px}
+
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.badge-emporter.livraison{background:var(--bois);color:var(--blanc)}
+.badge-paye{display:inline-block;background:#D4F5DF;color:#1E6B39;font-weight:800;font-size:.75rem;padding:4px 10px;border-radius:999px;letter-spacing:.5px}
+.badge-paye.non{background:#FDE2E1;color:#9B1C1C}
+.segment{display:flex;background:var(--creme);border-radius:999px;padding:4px;margin-bottom:8px}
+.segment button{flex:1;padding:11px 8px;border-radius:999px;font-weight:700}
+.segment button.actif{background:var(--anthracite);color:var(--menthe)}
+.info-mode{font-size:.82rem;color:var(--anthracite-clair);text-align:center;margin-bottom:4px}
+.sous-ligne{display:flex;justify-content:space-between;font-size:.92rem;color:var(--anthracite-clair)}
+.champ-duo{display:grid;grid-template-columns:1fr 1.6fr;gap:10px}
+.options.un{grid-template-columns:1fr}
+.paye-ok{color:#1E6B39;font-weight:800;margin-top:8px}
+
+/* Faux paiement */
+.demo-note{background:#FFF4D6;border-radius:8px;padding:8px 10px;font-size:.8rem;font-weight:700;color:#7A5A00;margin-bottom:14px;text-align:center}
+.montant{font-family:var(--font-titre);font-size:2.4rem;text-align:center;margin-bottom:14px}
+.champ input[readonly]{background:#F7F5F1;color:var(--anthracite-clair)}
+.securise{text-align:center;font-size:.8rem;color:var(--gris);margin-top:10px}
+.spinner{width:18px;height:18px;border:3px solid rgba(255,255,255,.3);border-top-color:var(--menthe);border-radius:50%;display:inline-block;animation:tourne .8s linear infinite}
+@keyframes tourne{to{transform:rotate(360deg)}}
+
+/* Confirmation */
+.confirm{text-align:center;padding:10px 0}
+.confirm .check{width:72px;height:72px;margin:0 auto 12px;border-radius:50%;background:var(--menthe);display:flex;align-items:center;justify-content:center;font-size:2.4rem}
+.confirm .numero{font-family:var(--font-titre);font-size:3rem;color:var(--anthracite);margin:6px 0}
+.confirm .retrait{background:var(--creme);border-radius:12px;padding:12px;margin:14px 0;font-weight:700;font-size:1.1rem}
+.recap{text-align:left;margin-top:8px}
+
+/* Modale (formules + PIN) */
+.modale{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);width:calc(100% - 24px);max-width:520px;max-height:calc(100vh - 24px);background:var(--blanc);border-radius:18px;z-index:100;display:flex;flex-direction:column;opacity:0;pointer-events:none;transition:.2s;overflow:hidden}
+.modale.ouvert{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+.modale .tiroir-corps{padding:16px 18px}
+.groupe{margin-bottom:18px}
+.groupe h4{font-family:var(--font-titre);font-weight:400;font-size:1rem;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.groupe h4 small{font-family:var(--font-texte);font-size:.72rem;background:var(--creme);padding:2px 8px;border-radius:999px}
+.groupe.erreur h4 small{background:var(--rouge);color:#fff}
+.options{display:grid;grid-template-columns:1fr;gap:6px}
+@media(min-width:480px){.options{grid-template-columns:1fr 1fr}}
+.opt{display:flex;align-items:center;gap:10px;padding:10px 12px;border:2px solid #E7E0D4;border-radius:10px;font-size:.92rem;cursor:pointer}
+.opt:has(input:checked){border-color:var(--anthracite);background:#EEF9F5}
+.opt input{accent-color:var(--anthracite);width:18px;height:18px;flex:0 0 auto}
+.opt.off{opacity:.45;cursor:not-allowed}
+.opt .px{margin-left:auto;font-weight:700;font-size:.85rem;white-space:nowrap}
+.pin-input{font-size:2rem!important;text-align:center;letter-spacing:12px}
+
+/* Toast */
+.toast{position:fixed;left:50%;top:72px;transform:translate(-50%,-140px);background:var(--anthracite);color:var(--menthe);padding:12px 20px;border-radius:999px;font-weight:700;z-index:120;transition:transform .25s;pointer-events:none;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.toast.visible{transform:translate(-50%,0)}
+
+/* ===== ÉCRAN CUISINE ===== */
+#cuisine,#livreur{min-height:100vh;background:#1B1E21;color:var(--blanc);font-size:18px}
+.cuisine-tete{position:sticky;top:0;z-index:5;background:var(--anthracite);border-bottom:4px solid var(--menthe);padding:14px 20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+.cuisine-tete .logo{font-size:1.5rem}
+.stats{display:flex;gap:12px}
+.stat{background:#1B1E21;border-radius:12px;padding:8px 16px;text-align:center}
+.stat b{display:block;font-size:1.6rem;color:var(--menthe);font-family:var(--font-titre);font-weight:400}
+.stat span{font-size:.8rem;opacity:.7}
+.cuisine-actions{display:flex;gap:10px;flex-wrap:wrap}
+.cuisine-actions button{padding:14px 18px;border-radius:12px;font-weight:700;font-size:1rem;background:var(--anthracite-clair)}
+.cuisine-actions .danger{background:#7A2E2C}
+.filtres{display:flex;gap:10px;flex-wrap:wrap;padding:16px 20px 0}
+.filtre{padding:14px 20px;border-radius:12px;background:var(--anthracite);font-weight:700;font-size:1.05rem;border:3px solid transparent}
+.filtre.actif{border-color:var(--menthe);color:var(--menthe)}
+.filtre .n{opacity:.7;margin-left:6px}
+.maj{padding:8px 20px 0;font-size:.85rem;opacity:.5}
+.commandes{display:grid;gap:16px;padding:16px 20px 40px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.cmd{background:var(--blanc);color:var(--anthracite);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;border-top:10px solid var(--c)}
+.cmd.terminee{opacity:.6}
+.cmd-tete{display:flex;justify-content:space-between;align-items:flex-start;padding:14px 16px 8px;gap:10px}
+.cmd-num{font-family:var(--font-titre);font-size:2.2rem;line-height:1}
+.cmd-heure{text-align:right}
+.cmd-heure b{display:block;font-family:var(--font-titre);font-weight:400;font-size:1.8rem;line-height:1}
+.cmd-heure span{font-size:.8rem;color:var(--anthracite-clair)}
+.cmd-client{padding:0 16px 8px;font-size:1.1rem}
+.cmd-client b{font-size:1.25rem}
+.cmd-client a{color:var(--anthracite-clair);text-decoration:none;display:block}
+.cmd-articles{list-style:none;padding:10px 16px;border-top:2px dashed #E7E0D4;flex:1}
+.cmd-articles > li{padding:4px 0;font-weight:700;font-size:1.1rem}
+.cmd-articles .q{display:inline-block;min-width:34px;color:var(--bois)}
+.cmd-articles ul{list-style:none;font-weight:500;font-size:.95rem;color:var(--anthracite-clair);padding-left:34px}
+.cmd-com{margin:0 16px 10px;background:#FFF4D6;border-radius:8px;padding:8px 10px;font-size:1rem}
+.cmd-pied{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:var(--creme)}
+.cmd-total{font-weight:800;font-size:1.3rem}
+.btn-statut{background:var(--c);color:#fff;padding:16px 18px;border-radius:12px;font-weight:800;font-size:1.05rem;min-width:170px}
+.cmd-tete .badges{margin-top:6px}
+.cmd-adresse{margin:0 16px 10px;font-size:1.05rem;font-weight:600;background:#F3E9DC;border-radius:8px;padding:8px 10px}
+.liv-titre{padding:22px 20px 0;font-size:1.4rem;color:var(--menthe)}
+.liv-titre span{color:var(--blanc);opacity:.6}
+.liv-vide{padding:8px 20px;opacity:.6}
+.liv-actions{display:flex;gap:10px;padding:0 16px 12px}
+.liv-btn{flex:1;text-align:center;padding:14px;border-radius:12px;background:var(--anthracite);color:var(--menthe);text-decoration:none;font-weight:700}
+.cmd-vide{grid-column:1/-1;text-align:center;padding:60px;opacity:.6;font-size:1.2rem}
+</style>
+</head>
+<body>
+
+<!-- ======================= SITE CLIENT ======================= -->
+<div id="site">
+  <header class="top">
+    <div class="wrap">
+      <a href="#accueil" class="logo"><span class="montagne" aria-hidden="true"></span>231 EAST ST.</a>
+      <nav class="liens">
+        <a href="#menu">Menu</a>
+        <a href="#infos">Infos</a>
+        <a href="#menu" data-action="commander">Commander</a>
+      </nav>
+      <button class="btn-panier" id="btnPanier" aria-label="Ouvrir le panier">🛒 Panier <span class="compteur" id="compteur">0</span></button>
+    </div>
+  </header>
+
+  <section class="hero" id="accueil">
+    <div class="wrap">
+      <div class="statut-pill" id="statutPill"><span class="dot"></span><span id="statutTexte">…</span></div>
+      <h1>Gourmet Burger<br>au cœur de la <span>vieille ville d'Annecy</span></h1>
+      <p class="sous">Le diner new-yorkais du Faubourg Sainte-Claire. Commandez en ligne : livré chez vous ou prêt à emporter, à l'heure choisie.</p>
+      <div class="actions">
+        <a href="#menu" class="btn btn-menthe">🍔 Commander en ligne</a>
+        <a href="tel:+33457099618" class="btn btn-ghost">📞 04 57 09 96 18</a>
+      </div>
+      <div class="engagements">
+        <div><b>Viande</b>du boucher local, Annecy</div>
+        <div><b>Pain</b>du boulanger local, Seynod</div>
+        <div><b>Légumes</b>frais, préparés chaque jour</div>
+        <div><b>Frites</b>fraîches, faites maison</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="bloc" id="menu">
+    <div class="wrap">
+      <h2>La carte</h2>
+      <p class="intro">Livraison ou à emporter · paiement en ligne ou sur place.</p>
+      <div class="onglets" id="onglets" role="tablist"></div>
+      <div class="grille" id="grille"></div>
+    </div>
+  </section>
+
+  <section class="bloc infos" id="infos">
+    <div class="wrap">
+      <h2>Infos pratiques</h2>
+      <p class="intro">Ouvert 7j/7, deux services par jour.</p>
+      <div class="infos-grille">
+        <div>
+          <div class="carte-info" style="margin-bottom:18px">
+            <h3>📍 Adresse</h3>
+            <p>9 Faubourg Sainte-Claire<br>74000 Annecy</p>
+            <p>📞 <a href="tel:+33457099618">04 57 09 96 18</a></p>
+            <p>📸 <a href="#" class="js-instagram" target="_blank" rel="noopener">Suivez-nous sur Instagram</a></p>
+          </div>
+          <div class="carte-info" style="margin-bottom:18px">
+            <h3>🛵 Livraison</h3>
+            <p id="infoLivraison"></p>
+          </div>
+          <div class="carte-info">
+            <h3>🕒 Horaires</h3>
+            <table class="horaires" id="tableHoraires"></table>
+          </div>
+        </div>
+        <div class="map-placeholder">🗺️ Carte Google Maps ici<br>(9 Faubourg Sainte-Claire, Annecy)</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      <div><b style="color:var(--menthe)">231 EAST ST.</b> · Gourmet Burger · 9 Faubourg Sainte-Claire, 74000 Annecy · 04 57 09 96 18</div>
+      <div><a href="#" class="js-instagram" target="_blank" rel="noopener">Instagram</a> · <a href="#" class="lien-equipe" id="lienEquipe">Espace équipe 🔒</a></div>
+    </div>
+  </footer>
+</div>
+
+<!-- Fond sombre commun -->
+<div class="voile" id="voile"></div>
+
+<!-- Tiroir panier / commande / confirmation -->
+<aside class="tiroir" id="tiroir" aria-label="Panier">
+  <div class="tiroir-tete"><h2 id="tiroirTitre">Votre panier</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+  <div class="tiroir-corps" id="tiroirCorps"></div>
+  <div class="tiroir-pied" id="tiroirPied"></div>
+</aside>
+
+<!-- Modale de choix des formules -->
+<div class="modale" id="modaleFormule" role="dialog" aria-modal="true">
+  <div class="tiroir-tete"><h2 id="formuleTitre">Formule</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+  <div class="tiroir-corps" id="formuleCorps"></div>
+  <div class="tiroir-pied"><button class="btn btn-dark btn-block" id="formuleValider">Ajouter</button></div>
+</div>
+
+<!-- Modale de paiement (FAUX paiement de démo, à remplacer par Stripe) -->
+<div class="modale" id="modalePaiement" role="dialog" aria-modal="true" style="max-width:420px">
+  <div class="tiroir-tete"><h2>Paiement sécurisé</h2><button class="fermer" data-fermer-paiement aria-label="Fermer">×</button></div>
+  <div class="tiroir-corps" id="paiementCorps"></div>
+</div>
+
+<!-- Modale PIN équipe -->
+<div class="modale" id="modalePin" role="dialog" aria-modal="true" style="max-width:360px">
+  <div class="tiroir-tete"><h2>Espace équipe</h2><button class="fermer" data-fermer aria-label="Fermer">×</button></div>
+  <form class="tiroir-corps" id="formPin">
+    <div class="champ"><label for="pin">Code PIN</label>
+      <input id="pin" class="pin-input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" required></div>
+    <p id="pinErreur" class="alerte hidden">Code incorrect</p>
+    <button class="btn btn-dark btn-block" type="submit">Entrer</button>
+  </form>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ======================= ÉCRAN CUISINE ======================= -->
+<div id="cuisine" class="hidden">
+  <div class="cuisine-tete">
+    <span class="logo"><span class="montagne"></span>231 EAST ST. · Cuisine</span>
+    <div class="stats">
+      <div class="stat"><b id="statNb">0</b><span>commandes du jour</span></div>
+      <div class="stat"><b id="statLiv">0</b><span>dont livraisons</span></div>
+      <div class="stat"><b id="statCA">0 €</b><span>CA du jour</span></div>
+    </div>
+    <div class="cuisine-actions">
+      <button data-deco>Déconnexion</button>
+    </div>
+  </div>
+  <div class="filtres" id="filtres"></div>
+  <div class="maj" id="maj"></div>
+  <div class="commandes" id="commandes"></div>
+</div>
+
+<!-- ======================= ÉCRAN LIVREUR ======================= -->
+<div id="livreur" class="hidden">
+  <div class="cuisine-tete">
+    <span class="logo"><span class="montagne"></span>231 EAST ST. · Livreur</span>
+    <div class="stats"><div class="stat"><b id="livNb">0</b><span>livrées aujourd'hui</span></div></div>
+    <div class="cuisine-actions"><button data-deco>Déconnexion</button></div>
+  </div>
+  <div class="maj" id="livMaj"></div>
+  <div id="livreurListe"></div>
+</div>
+
+<script>
+/* =====================================================================
+   CONFIGURATION — tout ce qui se modifie est ici
+   ===================================================================== */
+
+// TODO : lien Instagram à confirmer avec le gérant
+const INSTAGRAM_URL = "#";
+// Code PIN de l'espace équipe (démo)
+const PIN_EQUIPE = "2310";   // écran cuisine
+const PIN_LIVREUR = "7231";  // écran livreur
+
+// Livraison (valeurs provisoires : à valider avec le gérant)
+const FRAIS_LIVRAISON = 2.90;    // en euros
+const MINIMUM_LIVRAISON = 15;    // montant minimum du panier pour être livré
+const ZONE_LIVRAISON = "Annecy et communes voisines (environ 5 km)";
+
+// Horaires : une liste de plages [ouverture, fermeture] par jour (0 = dimanche, 1 = lundi … 6 = samedi)
+const HORAIRES = {
+  1: [["11:45", "14:00"], ["18:30", "22:00"]], // Lundi
+  2: [["11:45", "14:00"], ["18:30", "22:00"]], // Mardi
+  3: [["11:45", "14:00"], ["18:30", "22:00"]], // Mercredi
+  4: [["11:45", "14:00"], ["18:30", "22:00"]], // Jeudi
+  5: [["11:45", "14:00"], ["18:30", "22:30"]], // Vendredi
+  6: [["11:45", "14:00"], ["18:30", "22:30"]], // Samedi
+  0: [["11:45", "14:00"], ["18:30", "22:00"]], // Dimanche
+};
+const DELAI_MIN_RETRAIT = 20;  // minutes minimum entre la commande et le retrait
+const PAS_CRENEAU = 15;        // durée d'un créneau en minutes
+
+// Onglets du menu (ordre d'affichage)
+const CATEGORIES = [
+  { id: "formules", nom: "Formules" },
+  { id: "burgers",  nom: "Burgers & Bowl" },
+  { id: "salades",  nom: "Salades" },
+  { id: "sides",    nom: "Sides" },
+  { id: "desserts", nom: "Desserts & Glaces" },
+  { id: "boissons", nom: "Boissons" },
+];
+
+// Badges possibles : "Populaire", "Très bien noté", "Burger du moment", "Vegan"
+// dispo: false → article grisé « Actuellement indisponible », sans bouton
+// Prix boutique estimés : à valider avec le gérant
+const MENU = [
+  // --- FORMULES (etapes = choix demandés dans la fenêtre, voir CHOIX plus bas) ---
+  { cat: "formules", nom: "The Essential", prix: 11.90, desc: "Burger au choix + side au choix", accroche: "Simple, efficace, essentiel.", img: "images/03-menu-the-essential.png", etapes: ["burger", "side"] },
+  { cat: "formules", nom: "The Greedy Pack", prix: 13.50, desc: "Burger + side + boisson", accroche: "Le trio gagnant pour les vraies faims.", img: "images/05-menu-the-greedy-pack.png", etapes: ["burger", "side", "boisson"] },
+  { cat: "formules", nom: "The 231 East Menu", prix: 14.90, desc: "Burger + side + boisson + dessert", accroche: "L'expérience 231 East jusqu'à la dernière bouchée.", img: "images/07-menu-the-231-east.png", etapes: ["burger", "side", "boisson", "dessert"] },
+  { cat: "formules", nom: "The MEGA DEAL", prix: 7.90, desc: "Hot-Dog OU Nuggets + side + boisson", accroche: "Petit prix, maxi plaisir.", img: "images/10-menu-the-mega-deal.png", etapes: ["hotdogNuggets", "side", "boisson"], badges: ["Populaire"] },
+
+  // --- BURGERS, HOT-DOG & BOWL ---
+  { cat: "burgers", nom: "Hamburger", prix: 9.50, desc: "Steak haché de bœuf 120 g, garnitures et sauce au choix", emoji: "🍔" },
+  { cat: "burgers", nom: "Cheeseburger", prix: 9.50, desc: "Steak 120 g, cheddar, garnitures et sauce au choix", emoji: "🍔" },
+  { cat: "burgers", nom: "Bacon Burger", prix: 9.50, desc: "Steak 120 g, bacon, garnitures et sauce au choix", emoji: "🍔" },
+  { cat: "burgers", nom: "Bacon Cheeseburger", prix: 9.50, desc: "Steak 120 g, cheddar maturé, bacon", emoji: "🍔", badges: ["Populaire"] },
+  { cat: "burgers", nom: "Chicken Burger", prix: 9.50, desc: "Filet de poulet, garnitures et sauce au choix", emoji: "🍗" },
+  { cat: "burgers", nom: "Chicken Cheeseburger", prix: 9.50, desc: "Filet de poulet, cheddar maturé, garnitures et sauce au choix", emoji: "🍗" },
+  { cat: "burgers", nom: "Veggie Burger", prix: 9.50, desc: "Steak maison pois chiches, ail, épices, coriandre et persil", emoji: "🥙" },
+  { cat: "burgers", nom: "Beyond Burger", prix: 9.50, desc: "Steak 100 % végétal (pomme de terre, jus de grenade, pomme, betterave)", emoji: "🌱", badges: ["Vegan"] },
+  { cat: "burgers", nom: "Raclette Burger", prix: 10.90, desc: "Steak, galette de pomme de terre, raclette fondue", emoji: "🧀", badges: ["Burger du moment", "Populaire"] },
+  { cat: "burgers", nom: "Double Hamburger", prix: 11.90, desc: "DEUX steaks de 120 g", emoji: "🍔" },
+  { cat: "burgers", nom: "Double Cheeseburger", prix: 11.90, desc: "DEUX steaks, DEUX tranches de cheddar maturé", emoji: "🍔" },
+  { cat: "burgers", nom: "Double Bacon Burger", prix: 11.90, desc: "DEUX steaks, bacon", emoji: "🍔" },
+  { cat: "burgers", nom: "Double Bacon Cheeseburger", prix: 11.90, desc: "DEUX steaks, DEUX cheddar, bacon", emoji: "🍔", badges: ["Très bien noté"] },
+  { cat: "burgers", nom: "Double Beyond Burger", prix: 11.90, desc: "Deux steaks 100 % végétaux", emoji: "🌱", badges: ["Vegan"] },
+  { cat: "burgers", nom: "Double Veggie", prix: 11.90, desc: "Deux steaks maison pois chiches", emoji: "🥙", dispo: false },
+  { cat: "burgers", nom: "Hot-Dog", prix: 5.50, desc: "Pain boulanger, saucisses poulet & dinde 100 g, sauce & toppings au choix", emoji: "🌭" },
+  { cat: "burgers", nom: "Crousty Bowl", prix: 7.90, desc: "Frites fraîches, cheddar fondant, oignons frits, viande et sauce au choix", emoji: "🥣" },
+
+  // --- SALADES ---
+  { cat: "salades", nom: "Salade Poulet", prix: 5.50, desc: "750 ml : salade verte, tomate, poulet, avocat. Fraîche du jour, préparée à la commande", emoji: "🥗" },
+  { cat: "salades", nom: "Salade Falafel", prix: 5.50, desc: "Végétarienne, 750 ml : salade verte, tomate, falafel, avocat. Fraîche du jour, préparée à la commande", emoji: "🥗" },
+
+  // --- SIDES ---
+  { cat: "sides", nom: "Frites fraîches", prix: 3.20, desc: "", emoji: "🍟" },
+  { cat: "sides", nom: "Frites fraîches et sauce cheddar", prix: 4.00, desc: "", emoji: "🍟" },
+  { cat: "sides", nom: "Frites Gourmet", prix: 4.10, desc: "Nappées de cheddar fondant et parsemées d'oignons frits croustillants", emoji: "🍟" },
+  { cat: "sides", nom: "Épis de maïs", prix: 3.40, desc: "Doré et gourmand", emoji: "🌽" },
+  { cat: "sides", nom: "P'tite salade", prix: 3.40, desc: "Laitue, tomate, avocat (selon dispo), sauce salade & miel maison", emoji: "🥬" },
+  { cat: "sides", nom: "Nuggets", prix: 3.50, desc: "", emoji: "🍗" },
+  { cat: "sides", nom: "Coleslaw", prix: 3.10, desc: "", emoji: "🥗", dispo: false },
+
+  // --- DESSERTS & GLACES ---
+  { cat: "desserts", nom: "Donut choco noisettes", prix: 2.60, desc: "", emoji: "🍩" },
+  { cat: "desserts", nom: "Tiramisu Choco-Noisette spéculos", prix: 2.90, desc: "", emoji: "🍮" },
+  { cat: "desserts", nom: "Tiramisu Caramel Spéculos", prix: 2.90, desc: "", emoji: "🍮" },
+  { cat: "desserts", nom: "Tiramisu Cookies & Cream", prix: 3.10, desc: "", emoji: "🍮" },
+  { cat: "desserts", nom: "Tiramisu Choco Caramel", prix: 3.10, desc: "", emoji: "🍮", dispo: false },
+  { cat: "desserts", nom: "Snickers glacé", prix: 2.60, desc: "Vendu à l'unité", emoji: "🍫" },
+  { cat: "desserts", nom: "Ben & Jerry's 100 ml", prix: 3.60, desc: "Vanilla Pecan, Chocolat Fudge, Cookie Dough", emoji: "🍨", dispo: false },
+  { cat: "desserts", nom: "Ben & Jerry's 465 ml", prix: 6.30, desc: "Cookie Dough, Chocolat Fudge, Peanut Butter", emoji: "🍨", dispo: false },
+
+  // --- BOISSONS (sous = sous-titre affiché dans l'onglet) ---
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Coca-Cola", prix: 2.30, emoji: "🥤" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Coca-Cola zéro", prix: 2.30, emoji: "🥤" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Coca-Cola Cherry", prix: 2.30, emoji: "🥤" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Sprite", prix: 2.30, emoji: "🥤" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Orangina", prix: 2.30, emoji: "🍊" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Dr Pepper", prix: 2.30, emoji: "🥤" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Fuzetea pêche", prix: 2.30, emoji: "🍑" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Oasis Fruits Rouges", prix: 2.30, emoji: "🍓" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Oasis Tropical", prix: 2.30, emoji: "🍍" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Ice-tea Pastèque-Menthe", prix: 2.30, emoji: "🍉" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Perrier", prix: 2.30, emoji: "💧" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Volvic Citron", prix: 2.30, emoji: "🍋" },
+  { cat: "boissons", sous: "Softs 33 cl", nom: "Cristaline 50 cl", prix: 2.30, emoji: "💧" },
+  { cat: "boissons", sous: "Jus & énergie", nom: "CapriSun Multivitamin", prix: 2.00, emoji: "🧃" },
+  { cat: "boissons", sous: "Jus & énergie", nom: "Red Bull Pêche", prix: 3.10, emoji: "⚡" },
+  { cat: "boissons", sous: "Jus & énergie", nom: "Red Bull Pistache", prix: 3.10, emoji: "⚡", dispo: false },
+  // Bières : prix à confirmer (3,50 € par défaut)
+  { cat: "boissons", sous: "Bières", nom: "Brooklyn Pulp Art", prix: 3.50, emoji: "🍺" },
+  { cat: "boissons", sous: "Bières", nom: "Brooklyn IPA Defender", prix: 3.50, emoji: "🍺" },
+  { cat: "boissons", sous: "Bières", nom: "Brooklyn Special Effects", prix: 3.50, desc: "Sans alcool", emoji: "🍺" },
+  { cat: "boissons", sous: "Bières", nom: "Pietra", prix: 3.50, emoji: "🍺" },
+  { cat: "boissons", sous: "Bières", nom: "Budweiser", prix: 3.50, emoji: "🍺" },
+];
+
+// Choix proposés dans les formules.
+// Un choix est grisé automatiquement si l'article du même nom est dispo: false dans MENU.
+const CHOIX = {
+  burger: {
+    titre: "Votre burger",
+    // Tous les burgers (doubles inclus sans supplément) sauf le Crousty Bowl, + les salades
+    options: MENU.filter(a => a.cat === "burgers" && a.nom !== "Crousty Bowl").map(a => a.nom)
+               .concat(["Salade Poulet", "Salade Falafel"]),
+  },
+  hotdogNuggets: { titre: "Hot-Dog ou Nuggets", options: ["Hot-Dog", "Nuggets"] },
+  side: {
+    titre: "Votre side",
+    options: ["Frites fraîches", "Épis de maïs", "Frites Gourmet", "P'tite salade", "Frites fraîches et sauce cheddar", "Coleslaw"],
+  },
+  boisson: {
+    titre: "Votre boisson",
+    options: MENU.filter(a => a.sous === "Softs 33 cl" || a.sous === "Bières").map(a => a.nom),
+  },
+  dessert: {
+    titre: "Votre dessert",
+    options: ["Tiramisu Choco-Noisette spéculos", "Tiramisu Caramel Spéculos", "Tiramisu Choco Caramel", "Tiramisu Cookies & Cream",
+              "Brookie", "Donut pistache", "Churros fourrés au chocolat", "Brownie", "Mini fondants au chocolat", "Snickers glacé",
+              "Ben & Jerry's 100 ml", "Ben & Jerry's 465 ml"],
+  },
+};
+// « Encore faim ? » : suppléments facturés au prix de l'article dans MENU
+const EXTRAS = ["Frites fraîches", "Épis de maïs", "Nuggets", "CapriSun Multivitamin", "Hot-Dog", "Frites Gourmet", "Frites fraîches et sauce cheddar"];
+
+/* =====================================================================
+   OUTILS
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const euros = n => n.toFixed(2).replace(".", ",") + " €";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const slug = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const enMinutes = hhmm => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+const hhmm = d => String(d.getHours()).padStart(2, "0") + "h" + String(d.getMinutes()).padStart(2, "0");
+const memeJour = (a, b) => a.toDateString() === b.toDateString();
+const JOURS = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
+
+MENU.forEach(a => { a.id = slug(a.nom); if (a.dispo === undefined) a.dispo = true; });
+const parNom = nom => MENU.find(a => a.nom === nom);
+const estDispo = nom => { const a = parNom(nom); return a ? a.dispo : true; };
+
+function jourLabel(d) {
+  const auj = new Date(); const dem = new Date(); dem.setDate(auj.getDate() + 1);
+  if (memeJour(d, auj)) return "Aujourd'hui";
+  if (memeJour(d, dem)) return "Demain";
+  return JOURS[d.getDay()];
+}
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("visible");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("visible"), 1600);
+}
+
+/* =====================================================================
+   HORAIRES & CRÉNEAUX
+   ===================================================================== */
+function estOuvert(now = new Date()) {
+  const m = now.getHours() * 60 + now.getMinutes();
+  return (HORAIRES[now.getDay()] || []).some(([o, f]) => m >= enMinutes(o) && m < enMinutes(f));
+}
+
+// Renvoie des groupes de créneaux : [{ label: "Aujourd'hui · Soir", creneaux: [Date, …] }]
+// - aujourd'hui : tous les créneaux restants (midi et/ou soir) à partir de maintenant + 20 min
+// - sinon : uniquement le prochain service (ex. demain midi)
+function calculerCreneaux(now = new Date()) {
+  const mini = new Date(now.getTime() + DELAI_MIN_RETRAIT * 60000);
+  const groupes = [];
+  for (let j = 0; j < 8; j++) {
+    const jour = new Date(now.getFullYear(), now.getMonth(), now.getDate() + j);
+    for (const [o, f] of HORAIRES[jour.getDay()] || []) {
+      const creneaux = [];
+      for (let m = enMinutes(o); m <= enMinutes(f) - PAS_CRENEAU; m += PAS_CRENEAU) {
+        const t = new Date(jour.getTime()); t.setHours(0, m, 0, 0);
+        if (t >= mini) creneaux.push(t);
+      }
+      if (creneaux.length) groupes.push({ label: jourLabel(jour) + " · " + (enMinutes(o) < 15 * 60 ? "Midi" : "Soir"), creneaux });
+    }
+    if (groupes.length) return j === 0 ? groupes : groupes.slice(0, 1);
+  }
+  return groupes;
+}
+
+function prochaineOuverture(now = new Date()) {
+  const g = calculerCreneaux(new Date(now.getTime() - DELAI_MIN_RETRAIT * 60000))[0];
+  return g ? g.creneaux[0] : null;
+}
+
+function afficherStatut() {
+  const ouvert = estOuvert();
+  $("#statutPill").classList.toggle("ouvert", ouvert);
+  if (ouvert) { $("#statutTexte").textContent = "Ouvert maintenant · commande à emporter"; return; }
+  const p = prochaineOuverture();
+  $("#statutTexte").textContent = "Fermé pour le moment" + (p ? " · réouvre " + jourLabel(p).toLowerCase() + " à " + hhmm(p) : "");
+}
+
+function afficherHoraires() {
+  const ordre = [1, 2, 3, 4, 5, 6, 0], auj = new Date().getDay();
+  $("#tableHoraires").innerHTML = ordre.map(d => {
+    const plages = (HORAIRES[d] || []).map(([o, f]) => o.replace(":", "h") + "–" + f.replace(":", "h")).join(" & ") || "Fermé";
+    return `<tr class="${d === auj ? "aujourdhui" : ""}"><td>${JOURS[d]}</td><td>${plages}</td></tr>`;
+  }).join("");
+}
+
+/* =====================================================================
+   MENU (affichage)
+   ===================================================================== */
+let ongletActif = "formules";
+const CLASSE_BADGE = { "Populaire": "populaire", "Très bien noté": "note", "Burger du moment": "moment", "Vegan": "vegan" };
+
+function afficherOnglets() {
+  $("#onglets").innerHTML = CATEGORIES.map(c =>
+    `<button class="onglet ${c.id === ongletActif ? "actif" : ""}" role="tab" data-onglet="${c.id}">${c.nom}</button>`).join("");
+}
+
+function carteArticle(a) {
+  const badges = (a.badges || []).map(b => `<span class="badge ${CLASSE_BADGE[b] || ""}">${b}</span>`).join("");
+  const action = a.dispo
+    ? `<button class="btn-ajout" data-ajout="${a.id}">+ Ajouter</button>`
+    : `<span class="indispo-txt">Actuellement indisponible</span>`;
+  if (a.cat === "formules") {
+    return `<article class="article formule ${a.dispo ? "" : "indispo"}">
+      <div class="photo"><img src="${a.img}" alt="${esc(a.nom)}" loading="lazy"></div>
+      <div class="corps">
+        ${badges ? `<div class="badges">${badges}</div>` : ""}
+        <h3>${esc(a.nom)}</h3><p class="desc">${esc(a.desc)}</p><p class="accroche">« ${esc(a.accroche)} »</p>
+        <div class="bas"><span class="prix">${euros(a.prix)}</span>${action}</div>
+      </div></article>`;
+  }
+  return `<article class="article ${a.dispo ? "" : "indispo"}">
+    <div class="visuel" title="Emplacement photo">${a.emoji || "🍽️"}<small>PHOTO ICI</small></div>
+    <div class="corps">
+      ${badges ? `<div class="badges">${badges}</div>` : ""}
+      <h3>${esc(a.nom)}</h3>${a.desc ? `<p class="desc">${esc(a.desc)}</p>` : ""}
+      <div class="bas"><span class="prix">${euros(a.prix)}</span>${action}</div>
+    </div></article>`;
+}
+
+function afficherMenu() {
+  let html = "", sousPrec = null;
+  MENU.filter(a => a.cat === ongletActif).forEach(a => {
+    if (a.sous && a.sous !== sousPrec) { html += `<h3 class="sous-titre">${esc(a.sous)}</h3>`; sousPrec = a.sous; }
+    html += carteArticle(a);
+  });
+  if (ongletActif === "boissons")
+    html += `<p class="mention-alcool">L'abus d'alcool est dangereux pour la santé. Vente d'alcool interdite aux mineurs.</p>`;
+  $("#grille").innerHTML = html;
+}
+
+/* =====================================================================
+   PANIER (gardé en mémoire de session du navigateur)
+   ===================================================================== */
+let panier = JSON.parse(sessionStorage.getItem("east231_panier") || "[]");
+const totalPanier = () => panier.reduce((s, l) => s + l.prix * l.qte, 0);
+
+function sauverPanier() {
+  sessionStorage.setItem("east231_panier", JSON.stringify(panier));
+  $("#compteur").textContent = panier.reduce((s, l) => s + l.qte, 0);
+}
+
+function ajouterAuPanier(article, details = [], prixUnitaire = article.prix) {
+  const cle = article.id + "|" + details.join("|");
+  const ligne = panier.find(l => l.cle === cle);
+  if (ligne) ligne.qte++;
+  else panier.push({ cle, nom: article.nom, prix: prixUnitaire, qte: 1, details });
+  sauverPanier();
+  const b = $("#btnPanier"); b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump");
+  toast("✓ " + article.nom + " ajouté");
+  if (vueTiroir === "panier" && $("#tiroir").classList.contains("ouvert")) rendreTiroir();
+}
+
+/* ---------- Fenêtre de choix des formules ---------- */
+let formuleEnCours = null;
+
+function ouvrirFormule(f) {
+  formuleEnCours = f;
+  $("#formuleTitre").textContent = f.nom;
+  let html = `<p class="desc" style="margin-bottom:14px">${esc(f.desc)} · <b>${euros(f.prix)}</b></p>`;
+  f.etapes.forEach(e => {
+    const c = CHOIX[e];
+    html += `<div class="groupe" data-groupe="${e}"><h4>${c.titre}<small>Obligatoire</small></h4><div class="options">` +
+      c.options.map(o => {
+        const ok = estDispo(o);
+        return `<label class="opt ${ok ? "" : "off"}"><input type="radio" name="${e}" value="${esc(o)}" ${ok ? "" : "disabled"}>
+          <span>${esc(o)}${ok ? "" : " <i>(indispo)</i>"}</span></label>`;
+      }).join("") + `</div></div>`;
+  });
+  html += `<div class="groupe"><h4>Encore faim ?<small>Facultatif</small></h4><div class="options">` +
+    EXTRAS.map(nom => {
+      const a = parNom(nom);
+      return `<label class="opt ${a.dispo ? "" : "off"}"><input type="checkbox" name="extra" value="${esc(nom)}" ${a.dispo ? "" : "disabled"}>
+        <span>${esc(nom)}</span><span class="px">+${euros(a.prix)}</span></label>`;
+    }).join("") + `</div></div>`;
+  $("#formuleCorps").innerHTML = html;
+  $("#formuleCorps").scrollTop = 0;
+  majPrixFormule();
+  ouvrir("#modaleFormule");
+}
+
+function extrasCoches() {
+  return [...document.querySelectorAll('#formuleCorps input[name="extra"]:checked')].map(i => parNom(i.value));
+}
+function majPrixFormule() {
+  const total = formuleEnCours.prix + extrasCoches().reduce((s, a) => s + a.prix, 0);
+  $("#formuleValider").textContent = "Ajouter au panier · " + euros(total);
+}
+
+function validerFormule() {
+  const f = formuleEnCours, details = [];
+  let manquant = null;
+  f.etapes.forEach(e => {
+    const choix = document.querySelector(`#formuleCorps input[name="${e}"]:checked`);
+    const g = document.querySelector(`[data-groupe="${e}"]`);
+    g.classList.toggle("erreur", !choix);
+    if (!choix && !manquant) manquant = g;
+    if (choix) details.push(choix.value);
+  });
+  if (manquant) { manquant.scrollIntoView({ behavior: "smooth", block: "start" }); toast("Faites votre choix 👆"); return; }
+  const extras = extrasCoches();
+  extras.forEach(a => details.push("+ " + a.nom));
+  ajouterAuPanier(f, details, f.prix + extras.reduce((s, a) => s + a.prix, 0));
+  fermerTout();
+}
+
+/* ---------- Tiroir : panier → coordonnées → (paiement) → confirmation ---------- */
+let vueTiroir = "panier";
+let modeCommande = sessionStorage.getItem("east231_mode") || "emporter"; // "emporter" ou "livraison"
+let commandeEnAttente = null;
+const fraisLivraison = () => modeCommande === "livraison" ? FRAIS_LIVRAISON : 0;
+const minimumNonAtteint = () => modeCommande === "livraison" && totalPanier() < MINIMUM_LIVRAISON;
+const listeDetails = details => details.length ? `<ul>${details.map(d => `<li>${esc(d)}</li>`).join("")}</ul>` : "";
+const adresseTexte = c => c.adresse ? `${c.adresse.rue}, ${c.adresse.cp} ${c.adresse.ville}` : "";
+const badgeMode = c => `<span class="badge-emporter ${c.mode === "livraison" ? "livraison" : ""}">${c.mode === "livraison" ? "🛵 LIVRAISON" : "À EMPORTER"}</span>`;
+
+function blocTotaux(sousTotal, frais, libelleTotal = "Total") {
+  return (frais ? `<div class="sous-ligne"><span>Sous-total</span><span>${euros(sousTotal)}</span></div>
+      <div class="sous-ligne"><span>Frais de livraison</span><span>${euros(frais)}</span></div>` : "") +
+    `<div class="total-ligne"><span>${libelleTotal}</span><span>${euros(sousTotal + frais)}</span></div>`;
+}
+
+function texteBoutonValider() {
+  const enLigne = document.querySelector('#formCommande input[name="paiement"]:checked')?.value === "en_ligne";
+  return enLigne ? "💳 Payer " + euros(totalPanier() + fraisLivraison()) : "Valider la commande";
+}
+
+function rendreTiroir() {
+  const corps = $("#tiroirCorps"), pied = $("#tiroirPied");
+  const liv = modeCommande === "livraison";
+  if (vueTiroir === "panier") {
+    $("#tiroirTitre").textContent = "Votre panier";
+    if (!panier.length) {
+      corps.innerHTML = `<div class="vide"><div class="gros">🍔</div><p>Votre panier est vide.</p></div>`;
+      pied.innerHTML = `<button class="btn btn-dark btn-block" data-fermer>Voir la carte</button>`;
+      return;
+    }
+    corps.innerHTML = `
+      <div class="segment">
+        <button class="${liv ? "" : "actif"}" data-mode="emporter">🛍 À emporter</button>
+        <button class="${liv ? "actif" : ""}" data-mode="livraison">🛵 Livraison</button>
+      </div>
+      <p class="info-mode">${liv
+        ? `Livraison : ${esc(ZONE_LIVRAISON)} · frais ${euros(FRAIS_LIVRAISON)} · minimum ${euros(MINIMUM_LIVRAISON)}`
+        : "Retrait au 9 Faubourg Sainte-Claire, Annecy"}</p>` +
+      panier.map((l, i) => `
+      <div class="ligne">
+        <div class="ligne-haut"><span>${esc(l.nom)}</span><span>${euros(l.prix * l.qte)}</span></div>
+        ${listeDetails(l.details)}
+        <div class="ligne-actions">
+          <button class="qte-btn" data-moins="${i}" aria-label="Retirer un">−</button>
+          <span class="qte">${l.qte}</span>
+          <button class="qte-btn" data-plus="${i}" aria-label="Ajouter un">+</button>
+          <button class="suppr" data-suppr="${i}">Supprimer</button>
+        </div>
+      </div>`).join("");
+    pied.innerHTML = blocTotaux(totalPanier(), fraisLivraison()) + (minimumNonAtteint()
+      ? `<p class="alerte">Encore ${euros(MINIMUM_LIVRAISON - totalPanier())} pour atteindre le minimum de livraison.</p>
+         <button class="btn btn-menthe btn-block" disabled>Commander</button>`
+      : `<button class="btn btn-menthe btn-block" id="versFormulaire">Commander ${liv ? "en livraison" : "à emporter"}</button>`);
+  }
+  else if (vueTiroir === "formulaire") {
+    $("#tiroirTitre").textContent = liv ? "Livraison" : "Retrait sur place";
+    const groupes = calculerCreneaux();
+    const alerte = estOuvert() ? "" : `<p class="alerte">🌙 Fermé pour le moment, commande pour le prochain service.</p>`;
+    const options = groupes.map(g => `<optgroup label="${g.label}">` +
+      g.creneaux.map(t => `<option value="${t.getTime()}">${g.label.split(" · ")[0]} à ${hhmm(t)}</option>`).join("") + `</optgroup>`).join("");
+    corps.innerHTML = `<button class="retour" id="retourPanier">← Retour au panier</button>
+      ${alerte}
+      <form id="formCommande">
+        <div class="champ"><label for="fPrenom">Prénom *</label><input id="fPrenom" required autocomplete="given-name" maxlength="40"></div>
+        <div class="champ"><label for="fTel">Téléphone *</label><input id="fTel" type="tel" required autocomplete="tel" placeholder="06 12 34 56 78" pattern="[0-9 +.]{10,}"></div>
+        ${liv ? `
+        <div class="champ"><label for="fAdresse">Adresse de livraison *</label><input id="fAdresse" required autocomplete="street-address" maxlength="100" placeholder="12 rue Royale"></div>
+        <div class="champ-duo">
+          <div class="champ"><label for="fCp">Code postal *</label><input id="fCp" required inputmode="numeric" pattern="[0-9]{5}" value="74000"></div>
+          <div class="champ"><label for="fVille">Ville *</label><input id="fVille" required maxlength="50" value="Annecy"></div>
+        </div>
+        <div class="champ"><label for="fAcces">Étage, digicode… (facultatif)</label><input id="fAcces" maxlength="80"></div>` : ""}
+        <div class="champ"><label for="fCreneau">${liv ? "Heure de livraison souhaitée" : "Heure de retrait"} *</label><select id="fCreneau" required>${options}</select></div>
+        <div class="champ"><label for="fCom">Commentaire (facultatif)</label><textarea id="fCom" rows="2" maxlength="200" placeholder="Sans oignons, allergie…"></textarea></div>
+        <div class="champ"><label>Paiement *</label>
+          <div class="options un">
+            <label class="opt"><input type="radio" name="paiement" value="en_ligne" checked><span>💳 Payer en ligne par carte</span></label>
+            <label class="opt"><input type="radio" name="paiement" value="sur_place"><span>💶 Payer ${liv ? "à la livraison" : "au retrait"}</span></label>
+          </div>
+        </div>
+      </form>`;
+    pied.innerHTML = blocTotaux(totalPanier(), fraisLivraison()) +
+      `<button class="btn btn-menthe btn-block" type="submit" form="formCommande" id="btnValider">${texteBoutonValider()}</button>`;
+  }
+  else if (vueTiroir === "confirmation") {
+    const c = derniereCommande, r = new Date(c.retrait), cLiv = c.mode === "livraison";
+    $("#tiroirTitre").textContent = "Commande envoyée";
+    corps.innerHTML = `<div class="confirm">
+        <div class="check">✓</div>
+        <p>Merci ${esc(c.prenom)} ! Votre numéro de commande :</p>
+        <div class="numero">#${c.numero}</div>
+        ${badgeMode(c)}
+        <div class="retrait">${cLiv ? "🛵 Livraison prévue" : "🕒 Retrait"} ${jourLabel(r).toLowerCase()} ${cLiv ? "vers" : "à"} ${hhmm(r)}<br>
+          <small style="font-weight:500">${cLiv ? esc(adresseTexte(c)) : "9 Faubourg Sainte-Claire, Annecy"}</small></div>
+        ${c.paye ? `<p class="paye-ok">💳 Payé en ligne ✓</p>` : ""}
+        <div class="recap">${c.articles.map(l => `
+          <div class="ligne"><div class="ligne-haut"><span>${l.qte} × ${esc(l.nom)}</span><span>${euros(l.prix * l.qte)}</span></div>
+          ${listeDetails(l.details)}</div>`).join("")}
+        </div></div>`;
+    pied.innerHTML = blocTotaux(c.sousTotal, c.fraisLivraison,
+        c.paye ? "Total payé" : (cLiv ? "À régler à la livraison" : "À régler sur place")) +
+      `<button class="btn btn-dark btn-block" data-fermer>Terminer</button>`;
+  }
+}
+
+function ouvrirPanier(vue = "panier") { vueTiroir = vue; rendreTiroir(); ouvrir("#tiroir"); }
+
+/* =====================================================================
+   COMMANDES (localStorage)
+   ===================================================================== */
+const CLE_COMMANDES = "east231_commandes", CLE_NUMERO = "east231_numero", CLE_DEMO = "east231_demo_ok";
+const lireCommandes = () => JSON.parse(localStorage.getItem(CLE_COMMANDES) || "[]").map(c => ({
+  mode: "emporter", paye: false, fraisLivraison: 0, sousTotal: c.total, ...c,
+  statut: c.statut === "recuperee" ? "terminee" : c.statut, // compatibilité avec les anciennes commandes
+}));
+const ecrireCommandes = cmds => localStorage.setItem(CLE_COMMANDES, JSON.stringify(cmds));
+function prochainNumero() {
+  const n = Number(localStorage.getItem(CLE_NUMERO) || 0) + 1;
+  localStorage.setItem(CLE_NUMERO, n);
+  return String(n).padStart(3, "0");
+}
+let derniereCommande = null;
+
+// Étape 1 : on prépare la commande à partir du formulaire
+function soumettreCommande(e) {
+  e.preventDefault();
+  const liv = modeCommande === "livraison";
+  const sousTotal = totalPanier(), frais = fraisLivraison();
+  const paiement = document.querySelector('#formCommande input[name="paiement"]:checked').value;
+  commandeEnAttente = {
+    prenom: $("#fPrenom").value.trim(),
+    telephone: $("#fTel").value.trim(),
+    retrait: Number($("#fCreneau").value),       // heure de retrait OU de livraison
+    commentaire: $("#fCom").value.trim(),
+    adresse: liv ? { rue: $("#fAdresse").value.trim(), cp: $("#fCp").value.trim(), ville: $("#fVille").value.trim(), acces: $("#fAcces").value.trim() } : null,
+    articles: panier.map(({ nom, prix, qte, details }) => ({ nom, prix, qte, details })),
+    sousTotal, fraisLivraison: frais, total: sousTotal + frais,
+    mode: modeCommande,                          // "emporter" ou "livraison"
+    paiement,                                    // "en_ligne" ou "sur_place"
+    paye: false,
+  };
+  if (paiement === "en_ligne") ouvrirPaiement();
+  else enregistrerCommande();
+}
+
+// Étape 2 (paiement en ligne) : FAUX paiement de démonstration — à remplacer par Stripe
+function ouvrirPaiement() {
+  $("#paiementCorps").innerHTML = `
+    <p class="demo-note">MODE DÉMO · aucun paiement réel n'est effectué (intégration Stripe en cours)</p>
+    <div class="montant">${euros(commandeEnAttente.total)}</div>
+    <div class="champ"><label>Numéro de carte</label><input value="4242 4242 4242 4242" readonly></div>
+    <div class="champ-duo">
+      <div class="champ"><label>Expiration</label><input value="12 / 34" readonly></div>
+      <div class="champ"><label>CVC</label><input value="123" readonly></div>
+    </div>
+    <button class="btn btn-dark btn-block" id="btnPayer">🔒 Payer ${euros(commandeEnAttente.total)}</button>
+    <p class="securise">Carte de test pré-remplie · paiement sécurisé</p>`;
+  ouvrir("#modalePaiement");
+}
+function simulerPaiement(btn) {
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner"></span> Paiement en cours…`;
+  setTimeout(() => {
+    $("#paiementCorps").innerHTML = `<div class="confirm"><div class="check">✓</div>
+      <h3 style="font-size:1.4rem">Paiement réussi</h3><p>${euros(commandeEnAttente.total)} débités</p></div>`;
+    setTimeout(() => {
+      $("#modalePaiement").classList.remove("ouvert");
+      commandeEnAttente.paye = true;
+      enregistrerCommande();
+    }, 1200);
+  }, 1500);
+}
+
+// Étape 3 : enregistrement + écran de confirmation
+function enregistrerCommande() {
+  const commande = { numero: prochainNumero(), ...commandeEnAttente, statut: "nouvelle", creeLe: Date.now() };
+  ecrireCommandes([...lireCommandes(), commande]);
+  derniereCommande = commande;
+  commandeEnAttente = null;
+  panier = []; sauverPanier();
+  vueTiroir = "confirmation"; rendreTiroir();
+  $("#tiroirCorps").scrollTop = 0;
+}
+
+// Nettoyage unique : supprime les commandes de démo laissées par l'ancienne version de la maquette
+function nettoyerAncienneDemo() {
+  if (!localStorage.getItem(CLE_DEMO)) return;
+  localStorage.removeItem(CLE_COMMANDES);
+  localStorage.removeItem(CLE_NUMERO);
+  localStorage.removeItem(CLE_DEMO);
+}
+
+/* =====================================================================
+   STATUTS (communs cuisine + livreur)
+   ===================================================================== */
+const STATUTS = [
+  { id: "nouvelle",     nom: "Nouvelle",       couleur: "var(--st-nouvelle)" },
+  { id: "preparation",  nom: "En préparation", couleur: "var(--st-preparation)" },
+  { id: "prete",        nom: "Prête",          couleur: "var(--st-prete)" },
+  { id: "en_livraison", nom: "En livraison",   couleur: "var(--st-livraison)" },
+  { id: "terminee",     nom: "Terminée",       couleur: "var(--st-terminee)" },
+];
+// Enchaînement des statuts selon le mode
+const FLUX = {
+  emporter:  ["nouvelle", "preparation", "prete", "terminee"],
+  livraison: ["nouvelle", "preparation", "prete", "en_livraison", "terminee"],
+};
+const infoStatut = id => STATUTS.find(s => s.id === id) || STATUTS[0];
+const nomStatut = c => c.statut === "terminee" ? (c.mode === "livraison" ? "Livrée" : "Récupérée") : infoStatut(c.statut).nom;
+function statutSuivant(c) { const f = FLUX[c.mode] || FLUX.emporter; return f[(f.indexOf(c.statut) + 1) % f.length]; }
+
+function definirStatut(numero, statut) {
+  const cmds = lireCommandes();
+  const c = cmds.find(x => x.numero === numero);
+  if (!c) return;
+  c.statut = statut ?? statutSuivant(c);
+  ecrireCommandes(cmds);
+  rendreEspace();
+}
+
+/* =====================================================================
+   ESPACE ÉQUIPE : écran cuisine ou écran livreur (selon le PIN)
+   ===================================================================== */
+let role = null, filtre = "toutes", minuteur = null;
+
+function entrerEspace(r) {
+  role = r;
+  sessionStorage.setItem("east231_equipe", r);
+  fermerTout();
+  $("#site").classList.add("hidden");
+  $("#cuisine").classList.toggle("hidden", r !== "cuisine");
+  $("#livreur").classList.toggle("hidden", r !== "livreur");
+  window.scrollTo(0, 0);
+  rendreEspace();
+  clearInterval(minuteur);
+  minuteur = setInterval(rendreEspace, 5000); // relecture du localStorage toutes les 5 s
+}
+function quitterEspace() {
+  role = null;
+  sessionStorage.removeItem("east231_equipe");
+  clearInterval(minuteur);
+  $("#cuisine").classList.add("hidden");
+  $("#livreur").classList.add("hidden");
+  $("#site").classList.remove("hidden");
+}
+function rendreEspace() {
+  if (role === "cuisine") rendreCuisine();
+  if (role === "livreur") rendreLivreur();
+  const txt = "Mise à jour automatique toutes les 5 s · dernière : " + new Date().toLocaleTimeString("fr-FR");
+  $("#maj").textContent = txt; $("#livMaj").textContent = txt;
+}
+
+const badgePaye = c => `<span class="badge-paye ${c.paye ? "" : "non"}">${c.paye ? "PAYÉ EN LIGNE" : "À ENCAISSER"}</span>`;
+
+function rendreCuisine() {
+  const cmds = lireCommandes().sort((a, b) => a.retrait - b.retrait);
+  const auj = new Date();
+  const duJour = cmds.filter(c => memeJour(new Date(c.retrait), auj));
+  $("#statNb").textContent = duJour.length;
+  $("#statLiv").textContent = duJour.filter(c => c.mode === "livraison").length;
+  $("#statCA").textContent = euros(duJour.reduce((s, c) => s + c.total, 0));
+
+  $("#filtres").innerHTML = [{ id: "toutes", nom: "Toutes" }, ...STATUTS].map(s => {
+    const n = s.id === "toutes" ? cmds.length : cmds.filter(c => c.statut === s.id).length;
+    return `<button class="filtre ${filtre === s.id ? "actif" : ""}" data-filtre="${s.id}" style="${s.couleur ? `border-left:8px solid ${s.couleur}` : ""}">${s.nom}<span class="n">${n}</span></button>`;
+  }).join("");
+
+  const visibles = filtre === "toutes" ? cmds : cmds.filter(c => c.statut === filtre);
+  $("#commandes").innerHTML = visibles.length ? visibles.map(c => {
+    const st = infoStatut(c.statut), r = new Date(c.retrait);
+    const suivant = { ...c, statut: statutSuivant(c) };
+    return `<div class="cmd ${st.id}" style="--c:${st.couleur}">
+      <div class="cmd-tete">
+        <div><div class="cmd-num">#${esc(c.numero)}</div><div class="badges">${badgeMode(c)}${badgePaye(c)}</div></div>
+        <div class="cmd-heure"><b>${hhmm(r)}</b><span>${jourLabel(r)}</span></div>
+      </div>
+      <div class="cmd-client"><b>${esc(c.prenom)}</b><a href="tel:${esc(c.telephone.replace(/\s/g, ""))}">📞 ${esc(c.telephone)}</a></div>
+      ${c.mode === "livraison" ? `<div class="cmd-adresse">📍 ${esc(adresseTexte(c))}${c.adresse?.acces ? ` <i>(${esc(c.adresse.acces)})</i>` : ""}</div>` : ""}
+      <ul class="cmd-articles">${c.articles.map(l => `<li><span class="q">${l.qte}×</span>${esc(l.nom)}${listeDetails(l.details)}</li>`).join("")}</ul>
+      ${c.commentaire ? `<div class="cmd-com">💬 ${esc(c.commentaire)}</div>` : ""}
+      <div class="cmd-pied"><span class="cmd-total">${euros(c.total)}</span>
+        <button class="btn-statut" data-statut="${esc(c.numero)}" title="Passer à : ${nomStatut(suivant)}">${nomStatut(c)} →</button></div>
+    </div>`;
+  }).join("") : `<div class="cmd-vide">Aucune commande${filtre !== "toutes" ? " avec ce statut" : ""}.</div>`;
+}
+
+function rendreLivreur() {
+  const liv = lireCommandes().filter(c => c.mode === "livraison").sort((a, b) => a.retrait - b.retrait);
+  const groupes = [
+    { titre: "📦 Prêtes : à récupérer au resto", cmds: liv.filter(c => c.statut === "prete"), vers: "en_livraison", texte: "📦 J'ai la commande" },
+    { titre: "🛵 En cours de livraison", cmds: liv.filter(c => c.statut === "en_livraison"), vers: "terminee", texte: "✅ Livrée" },
+    { titre: "⏳ En préparation en cuisine", cmds: liv.filter(c => c.statut === "nouvelle" || c.statut === "preparation") },
+  ];
+  $("#livNb").textContent = liv.filter(c => c.statut === "terminee" && memeJour(new Date(c.retrait), new Date())).length;
+  $("#livreurListe").innerHTML = groupes.map(g =>
+    `<h2 class="liv-titre">${g.titre} <span>${g.cmds.length}</span></h2>` +
+    (g.cmds.length ? `<div class="commandes">${g.cmds.map(c => carteLivreur(c, g)).join("")}</div>` : `<p class="liv-vide">Rien pour le moment.</p>`)
+  ).join("");
+}
+
+function carteLivreur(c, g) {
+  const st = infoStatut(c.statut), r = new Date(c.retrait), a = c.adresse || {};
+  const maps = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(adresseTexte(c));
+  return `<div class="cmd" style="--c:${st.couleur}">
+    <div class="cmd-tete">
+      <div><div class="cmd-num">#${esc(c.numero)}</div>
+        <span class="badge-paye ${c.paye ? "" : "non"}">${c.paye ? "DÉJÀ PAYÉ" : "À ENCAISSER : " + euros(c.total)}</span></div>
+      <div class="cmd-heure"><b>${hhmm(r)}</b><span>${jourLabel(r)}</span></div>
+    </div>
+    <div class="cmd-client"><b>${esc(c.prenom)}</b></div>
+    <div class="cmd-adresse">📍 ${esc(a.rue)}<br>${esc(a.cp)} ${esc(a.ville)}${a.acces ? `<br><i>${esc(a.acces)}</i>` : ""}</div>
+    ${c.commentaire ? `<div class="cmd-com">💬 ${esc(c.commentaire)}</div>` : ""}
+    <div class="liv-actions">
+      <a class="liv-btn" href="${maps}" target="_blank" rel="noopener">🗺 Itinéraire</a>
+      <a class="liv-btn" href="tel:${esc(c.telephone.replace(/\s/g, ""))}">📞 Appeler</a>
+    </div>
+    <div class="cmd-pied"><span>${c.articles.reduce((s, l) => s + l.qte, 0)} article(s)</span>
+      ${g.vers ? `<button class="btn-statut" data-livreur="${esc(c.numero)}" data-vers="${g.vers}">${g.texte}</button>` : `<b>${nomStatut(c)}</b>`}</div>
+  </div>`;
+}
+
+/* =====================================================================
+   OUVERTURE / FERMETURE DES PANNEAUX
+   ===================================================================== */
+function ouvrir(sel) { $("#voile").classList.add("ouvert"); $(sel).classList.add("ouvert"); }
+function fermerTout() {
+  document.querySelectorAll(".voile, .tiroir, .modale").forEach(el => el.classList.remove("ouvert"));
+  if (vueTiroir === "confirmation") vueTiroir = "panier";
+}
+
+/* =====================================================================
+   ÉVÉNEMENTS
+   ===================================================================== */
+document.addEventListener("click", e => {
+  const t = e.target;
+  if (t.closest("[data-fermer-paiement]")) { $("#modalePaiement").classList.remove("ouvert"); return; }
+  if (t.closest("[data-fermer]") || t.id === "voile") { e.preventDefault(); fermerTout(); return; }
+
+  const onglet = t.closest("[data-onglet]");
+  if (onglet) { ongletActif = onglet.dataset.onglet; afficherOnglets(); afficherMenu(); return; }
+
+  const ajout = t.closest("[data-ajout]");
+  if (ajout) {
+    const a = MENU.find(x => x.id === ajout.dataset.ajout);
+    a.etapes ? ouvrirFormule(a) : ajouterAuPanier(a);
+    return;
+  }
+
+  if (t.closest("#btnPanier")) { ouvrirPanier(); return; }
+  if (t.closest('[data-action="commander"]') && panier.length) { e.preventDefault(); ouvrirPanier(); return; }
+  const mode = t.closest("[data-mode]");
+  if (mode) { modeCommande = mode.dataset.mode; sessionStorage.setItem("east231_mode", modeCommande); rendreTiroir(); return; }
+  if (t.closest("#versFormulaire")) { vueTiroir = "formulaire"; rendreTiroir(); return; }
+  if (t.closest("#retourPanier")) { vueTiroir = "panier"; rendreTiroir(); return; }
+  if (t.closest("#btnPayer")) { simulerPaiement(t.closest("#btnPayer")); return; }
+
+  const plus = t.closest("[data-plus]"), moins = t.closest("[data-moins]"), suppr = t.closest("[data-suppr]");
+  if (plus) { panier[plus.dataset.plus].qte++; }
+  if (moins) { const l = panier[moins.dataset.moins]; l.qte--; if (!l.qte) panier.splice(moins.dataset.moins, 1); }
+  if (suppr) { panier.splice(suppr.dataset.suppr, 1); }
+  if (plus || moins || suppr) { sauverPanier(); rendreTiroir(); return; }
+
+  if (t.closest("#lienEquipe")) {
+    e.preventDefault();
+    $("#pin").value = ""; $("#pinErreur").classList.add("hidden");
+    ouvrir("#modalePin"); setTimeout(() => $("#pin").focus(), 50);
+    return;
+  }
+
+  const f = t.closest("[data-filtre]");
+  if (f) { filtre = f.dataset.filtre; rendreCuisine(); return; }
+  const s = t.closest("[data-statut]");
+  if (s) { definirStatut(s.dataset.statut); return; }
+  const lv = t.closest("[data-livreur]");
+  if (lv) { definirStatut(lv.dataset.livreur, lv.dataset.vers); return; }
+  if (t.closest("[data-deco]")) { quitterEspace(); return; }
+
+  if (t.closest(".js-instagram") && t.closest("a").getAttribute("href") === "#") {
+    e.preventDefault(); toast("Lien à venir");
+  }
+});
+
+document.addEventListener("keydown", e => { if (e.key === "Escape") fermerTout(); });
+$("#formuleCorps").addEventListener("change", e => {
+  majPrixFormule();
+  const g = e.target.closest("[data-groupe]"); if (g) g.classList.remove("erreur");
+});
+$("#tiroirCorps").addEventListener("change", e => {
+  if (e.target.name === "paiement") $("#btnValider").textContent = texteBoutonValider();
+});
+$("#formuleValider").addEventListener("click", validerFormule);
+document.addEventListener("submit", e => { if (e.target.id === "formCommande") soumettreCommande(e); });
+
+$("#formPin").addEventListener("submit", e => {
+  e.preventDefault();
+  const pin = $("#pin").value;
+  if (pin === PIN_EQUIPE) entrerEspace("cuisine");
+  else if (pin === PIN_LIVREUR) entrerEspace("livreur");
+  else { $("#pinErreur").classList.remove("hidden"); $("#pin").value = ""; }
+});
+// Mise à jour instantanée si une commande arrive depuis un autre onglet
+window.addEventListener("storage", e => { if (e.key === CLE_COMMANDES && role) rendreEspace(); });
+
+/* =====================================================================
+   DÉMARRAGE
+   ===================================================================== */
+document.querySelectorAll(".js-instagram").forEach(a => a.href = INSTAGRAM_URL);
+$("#infoLivraison").innerHTML = `${esc(ZONE_LIVRAISON)}<br>Frais : ${euros(FRAIS_LIVRAISON)} · minimum : ${euros(MINIMUM_LIVRAISON)}<br>Paiement en ligne par carte ou à la livraison`;
+nettoyerAncienneDemo();
+afficherStatut(); setInterval(afficherStatut, 60000);
+afficherHoraires();
+afficherOnglets();
+afficherMenu();
+sauverPanier();
+const roleSauve = sessionStorage.getItem("east231_equipe");
+if (roleSauve) entrerEspace(roleSauve === "livreur" ? "livreur" : "cuisine");
+</script>
+</body>
+</html>
